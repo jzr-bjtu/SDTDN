@@ -68,8 +68,8 @@ python code/draw.py --hospital 重庆 --feature 证候
 
 <table>
   <tr>
-    <td><img src="data/结果/重庆/基于证候的疾病相似度/out/compare_jaccard_syn.png" alt="各证候相似度区间中，原始与随机网络的基因 Jaccard 对比"></td>
-    <td><img src="data/结果/重庆/基于证候的疾病相似度/out/compare_jaccard_gene.png" alt="有共享基因的疾病对中，原始与随机网络的基因 Jaccard 对比"></td>
+    <td><img src="assets/compare_jaccard_syn.png" alt="各证候相似度区间中，原始与随机网络的基因 Jaccard 对比"></td>
+    <td><img src="assets/compare_jaccard_gene.png" alt="有共享基因的疾病对中，原始与随机网络的基因 Jaccard 对比"></td>
   </tr>
 </table>
 
