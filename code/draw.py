@@ -6,25 +6,15 @@ import numpy as np
 import pandas as pd
 from scipy.stats import mannwhitneyu
 
-from disease_similarity_by_wp import DATA_PATH, FEATURE_COLUMNS, HOSPITAL_INPUTS, result_directory
+from disease_similarity_by_wp import (
+    DATA_PATH, HOSPITAL_INPUTS, PAIR_COLUMNS, order_pairs, random_networks, read_network, result_directory
+)
 
 
-PAIR_COLUMNS = ["Disease_1", "Disease_2"]
 GENE_FIELDS = ("disease_A_ID", "disease_B_ID", "disease_A_genes_count", "disease_B_genes_count", "Jaccard")
-FEATURE_KEYS = {"证候": "syn", "中药": "herb", "靶点": "target"}
+FEATURE_KEYS = {"证候": "syn", "中药": "herb", "靶点": "target", "SDTDN": "sdtdn"}
 MAIN_BINS = np.array([0, 0.02, 0.04, 0.06, 0.08, 0.1, 0.2, 0.3, 0.4, 0.5, 1])
 LOW_BINS = np.arange(1, 21) / 1000
-
-
-def order_pairs(frame):
-    first, second = (frame[column] for column in PAIR_COLUMNS)
-    in_order = first <= second
-    return frame.assign(Disease_1=first.where(in_order, second), Disease_2=second.where(in_order, first))
-
-
-def read_network(path, score="similarity"):
-    network = pd.read_csv(path, usecols=[*PAIR_COLUMNS, score], dtype=dict.fromkeys(PAIR_COLUMNS, str))
-    return order_pairs(network.rename(columns={score: "similarity"})).drop_duplicates(PAIR_COLUMNS, keep="last")
 
 
 def gene_similarities(path, diseases, min_genes):
@@ -144,7 +134,7 @@ class Analysis:
             self.save_plot(f"compare_jaccard_{key}", prefix,
                            [(original, prefix, "Original network"), (random, prefix, "Random networks")])
 
-    def run(self):
+    def run(self, num_rands=None):
         self.out.mkdir(parents=True, exist_ok=True)
         if self.feature == "靶点":
             network = read_network(self.path / "disease_targets_similarity.csv", "jaccard_similarity")
@@ -158,16 +148,16 @@ class Analysis:
         self.save_distribution(original_table, "orig")
         self.save_distribution(self.summarize(binned_values(original, LOW_BINS), LOW_BINS, empty=0), "orig(low_sim)")
 
-        paths = sorted(self.path.glob("random/*/sim_rand.csv"), key=lambda path: int(path.parent.name))
+        paths = random_networks(self.path, num_rands)
         if not paths:
             return
         random_bins, tables = [], []
-        for path in paths:
+        for index, path in paths.items():
             random = read_network(path).merge(genes, on=PAIR_COLUMNS)
             values = binned_values(random, MAIN_BINS)
             random_bins.append(values)
             sample = self.summarize(values, MAIN_BINS)
-            sample.insert(0, "随机样本ID", path.parent.name)
+            sample.insert(0, "随机样本ID", index)
             tables.append(sample)
         random_table = self.summarize_random(tables)
         self.save_distribution(random_table, "rand")
@@ -177,7 +167,8 @@ class Analysis:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="疾病相似度分箱统计和绘图")
     parser.add_argument("--hospital", choices=HOSPITAL_INPUTS, default="广安门")
-    parser.add_argument("--feature", choices=FEATURE_COLUMNS, default="证候")
+    parser.add_argument("--feature", choices=FEATURE_KEYS, default="证候")
     parser.add_argument("--min-genes", type=int, default=0)
+    parser.add_argument("--num-rands", type=int, help="只统计编号小于该值的随机网络")
     args = parser.parse_args()
-    Analysis(args.hospital, args.feature, args.min_genes).run()
+    Analysis(args.hospital, args.feature, args.min_genes).run(args.num_rands)

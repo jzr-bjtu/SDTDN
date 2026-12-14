@@ -13,6 +13,8 @@ from tqdm import tqdm
 
 
 DATA_PATH = Path(__file__).resolve().parents[1] / 'data'
+RESULT_PATH = DATA_PATH / '结果'
+PAIR_COLUMNS = ['Disease_1', 'Disease_2']
 HOSPITAL_INPUTS = {
     '广安门': ('gam.xlsx', '主诊断数据'),
     '重庆': ('chongqing.xlsx', 'Sheet1'),
@@ -26,8 +28,26 @@ DISEASE_COLUMN = '西医疾病 ICD'
 
 
 def result_directory(hospital, feature):
-    return DATA_PATH / '结果' / hospital / f'基于{feature}的疾病相似度'
+    name = 'SDTDN' if feature == 'SDTDN' else f'基于{feature}的疾病相似度'
+    return RESULT_PATH / hospital / name
 
+
+def order_pairs(frame):
+    first, second = (frame[column] for column in PAIR_COLUMNS)
+    in_order = first <= second
+    return frame.assign(Disease_1=first.where(in_order, second), Disease_2=second.where(in_order, first))
+
+
+def read_network(path, score='similarity', positive_only=False):
+    frame = pd.read_csv(path, usecols=[*PAIR_COLUMNS, score], dtype=dict.fromkeys(PAIR_COLUMNS, str))
+    if positive_only:
+        frame = frame.loc[frame[score] > 0]
+    return order_pairs(frame.rename(columns={score: 'similarity'})).drop_duplicates(PAIR_COLUMNS, keep='last')
+
+
+def random_networks(folder, num_rands=None):
+    paths = {int(p.parent.name): p for p in folder.glob('random/*/sim_rand.csv')}
+    return {i: paths[i] for i in sorted(paths) if num_rands is None or i < num_rands}
 
 
 class Syndrome:
