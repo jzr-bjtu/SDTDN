@@ -20,7 +20,6 @@ HOSPITAL_INPUTS = {
 FEATURE_COLUMNS = {
     '证候': '中医证候 ICD',
     '中药': '中药名称',
-    '中药功效': '中药名称',
     '靶点': '西药和中成药DrugBank_ID',
 }
 DISEASE_COLUMN = '西医疾病 ICD'
@@ -164,7 +163,7 @@ class Similarity:
         self.z_threshold = z_threshold
         self.hospital_dir = DATA_PATH / '数据' / '医院数据' / hospital
         self.output_dir = result_directory(hospital, feature)
-        self.label = {'证候': 'Syndrome', '中药': 'Herb', '中药功效': 'Herb', '靶点': 'Drug'}[feature]
+        self.label = {'证候': 'Syndrome', '中药': 'Herb', '靶点': 'Drug'}[feature]
 
     @staticmethod
     def split_items(value):
@@ -238,34 +237,17 @@ class Similarity:
         z = np.divide(observed - expected, std, out=np.zeros_like(std), where=std > 1e-12)
         return expected, std, z
 
-    def efficacy_projection(self, features):
-        matrix = pd.read_excel(self.hospital_dir / '中药-功效矩阵.xlsx', sheet_name='中药-功效矩阵')
-        matrix = matrix.groupby('中药名称', sort=False).max()
-        if self.hospital == '重庆':
-            aliases = pd.read_excel(
-                self.hospital_dir / '重庆市-0904-中药&功效规范.xlsx',
-                usecols=['中药名称_处理', '中药规范'],
-            ).dropna().drop_duplicates('中药名称_处理').set_index('中药名称_处理')['中药规范']
-            features = [aliases.get(herb, herb) for herb in features]
-        return matrix.reindex(features, fill_value=0).fillna(0).to_numpy(dtype=np.float32), matrix.columns.to_numpy()
-
-    def save_vectors(self, folder, prefix, vectors, diseases, features, label):
+    def save_vectors(self, folder, vectors, diseases, features):
         frame = pd.DataFrame(vectors, index=pd.Index(diseases, name='Disease'), columns=features)
         wide = frame.assign(non_zero_count=(frame > 0).sum(axis=1), total_count=len(features))
-        wide[['non_zero_count', 'total_count', *features]].to_csv(folder / f'{prefix}_tfidf_wide.csv')
-        long = frame.reset_index().melt(id_vars='Disease', var_name=label, value_name='tfidf')
-        long.sort_values('tfidf', ascending=False).to_csv(folder / f'{prefix}_tfidf_long.csv', index=False)
+        wide[['non_zero_count', 'total_count', *features]].to_csv(folder / 'weighted_tfidf_wide.csv')
+        long = frame.reset_index().melt(id_vars='Disease', var_name=self.label, value_name='tfidf')
+        long.sort_values('tfidf', ascending=False).to_csv(folder / 'weighted_tfidf_long.csv', index=False)
 
-    def save_network(self, folder, stem, counts, diseases, features, projection):
+    def save_network(self, folder, stem, counts, diseases, features):
         folder.mkdir(parents=True, exist_ok=True)
-        feature_vectors = TfidfTransformer().fit_transform(counts.T).T.toarray().astype(np.float32)
-        vectors, vector_features, label = feature_vectors, features, self.label
-        if projection is not None:
-            mapping, vector_features = projection
-            vectors = feature_vectors @ mapping
-            label = 'Efficacy'
-            self.save_vectors(folder, 'weighted_herb', feature_vectors, diseases, features, 'Herb')
-        self.save_vectors(folder, 'weighted', vectors, diseases, vector_features, label)
+        vectors = TfidfTransformer().fit_transform(counts.T).T.toarray().astype(np.float32)
+        self.save_vectors(folder, vectors, diseases, features)
 
         pair_rows, pair_cols = np.triu_indices(len(diseases), k=1)
         scores = cosine_similarity(vectors)[pair_rows, pair_cols].clip(0, 1)
@@ -276,7 +258,7 @@ class Similarity:
         }).sort_values('similarity', ascending=False)
         pairs.to_csv(folder / f'{stem}.csv', index=False)
         pairs[pairs['similarity'] > 0].to_csv(folder / f'{stem}(gt_0).csv', index=False)
-        return pairs, pair_rows, pair_cols, scores, feature_vectors
+        return pairs, pair_rows, pair_cols, scores, vectors
 
     def save_cooccurrence(self, folder, diseases, features, counts, d_freq, f_freq):
         pd.DataFrame({'disease': diseases, 'freq': d_freq}).sort_values(
@@ -338,7 +320,7 @@ class Similarity:
             return labels, pd.Index(labels).get_indexer(features)
         return features, np.arange(len(features), dtype=np.int32)
 
-    def save_random_networks(self, diseases, features, visits, f_rows, f_values, projection):
+    def save_random_networks(self, diseases, features, visits, f_rows, f_values):
         labels, relabel = self.random_feature_space(features)
         d_freq = self.frequencies(visits)
         for index in tqdm(range(self.num_rands), desc='随机网络'):
@@ -348,7 +330,7 @@ class Similarity:
             random_visits = self.presence(f_rows[included], columns[included], (visits.shape[0], len(labels)))
             counts = (visits.T @ random_visits).toarray()
             folder = self.output_dir / 'random' / str(index)
-            self.save_network(folder, 'sim_rand', counts, diseases, labels, projection)
+            self.save_network(folder, 'sim_rand', counts, diseases, labels)
             self.save_cooccurrence(folder, diseases, labels, counts, d_freq, self.frequencies(random_visits))
 
     def save_targets(
@@ -434,16 +416,15 @@ class Similarity:
             return self.output_dir
 
         significant = (observed > 0) & (z >= self.z_threshold) & (chi_p <= self.p_value)
-        projection = self.efficacy_projection(features) if self.feature == '中药功效' else None
         folder = self.output_dir / 'original'
         pairs, rows, cols, scores, weights = self.save_network(
-            folder, 'sim_orig', observed * significant, diseases, features, projection
+            folder, 'sim_orig', observed * significant, diseases, features
         )
         self.save_cooccurrence(folder, diseases, features, observed, d_freq, f_freq)
         self.save_associations(folder, diseases, features, observed, expected, z, chi, significant, weights)
         self.save_disease_associations(folder, pairs, rows, cols, scores, d_visits, d_freq)
         if self.num_rands:
-            self.save_random_networks(diseases, features, d_visits, f_rows, f_values, projection)
+            self.save_random_networks(diseases, features, d_visits, f_rows, f_values)
         return self.output_dir
 
 

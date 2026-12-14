@@ -11,7 +11,7 @@ from disease_similarity_by_wp import DATA_PATH, FEATURE_COLUMNS, HOSPITAL_INPUTS
 
 PAIR_COLUMNS = ["Disease_1", "Disease_2"]
 GENE_FIELDS = ("disease_A_ID", "disease_B_ID", "disease_A_genes_count", "disease_B_genes_count", "Jaccard")
-FEATURE_KEYS = {"证候": "syn", "中药": "herb", "中药功效": "efficacy", "靶点": "target"}
+FEATURE_KEYS = {"证候": "syn", "中药": "herb", "靶点": "target"}
 MAIN_BINS = np.array([0, 0.02, 0.04, 0.06, 0.08, 0.1, 0.2, 0.3, 0.4, 0.5, 1])
 LOW_BINS = np.arange(1, 21) / 1000
 
